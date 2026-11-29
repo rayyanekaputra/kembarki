@@ -4,7 +4,7 @@
 Scan a directory tree recursively (root + all nested dirs), find files sharing the same name, and produce a report. **Read-only: never moves, renames, or deletes anything.**
 
 ## Status
-v0.1 is done: scanner, name grouping, HTML report (grouped + table layouts, filters), CSV/JSON export, tests, sample data, bilingual README. Next up is the Backlog.
+v0.1 is done: scanner, name grouping, HTML report (grouped + table layouts, filters), CSV/JSON export, tests, sample data, bilingual README. v0.2: xlsx is now the default output and HTML is opt-in (`--html`), because a 60k-file HTML report hangs the browser. Next up is the Backlog.
 
 ## Core output (per duplicate group)
 1. File name
@@ -19,7 +19,10 @@ Plus: modified time per instance, reclaimable space per group (total size − la
 - No content hashing for now (too slow for 10 GB+ videos). See Backlog.
 
 ## Output
-- **Default: HTML report** (`kembarki-report.html`), single file with inline CSS/JS.
+- **Default: xlsx report** (`kembarki-report.xlsx`), written with openpyxl in write-only mode.
+  - **Summary** sheet: roots, generated time, files/dirs scanned, duplicate names and instances, reclaimable space, unreadable entries, ignore case.
+  - **Duplicates** sheet: one row per file (Group, Name, Type, Status, Copies, Size, Size (bytes), Modified, Path), groups ordered by reclaimable space. Frozen header, autofilter, set column widths; Modified is a real date cell.
+- **Optional: HTML report** (`--html FILE`), single file with inline CSS/JS. Slow to open for very large scans.
   - Look: Bootstrap 5 style, hand-written (no framework). Inter is loaded from Google Fonts and falls back to the system font offline. **Light mode only.**
   - Summary cards: root path(s), scan time, files scanned, duplicate names, duplicate instances, reclaimable space, unreadable entries.
   - Toolbar, left to right: Grouped | Table toggle (always first so it never shifts), search box, file type filter, size match filter, Expand/Collapse (hidden but space kept in Table view), shown counter (fixed width).
@@ -38,8 +41,9 @@ Plus: modified time per instance, reclaimable space per group (total size − la
 ## CLI
 ```
 python kembarki.py <path> [<path> ...]
-    [-o report.html]           # output file (default: kembarki-report.html)
-    [--layout grouped|table]   # initial report layout (default: grouped)
+    [-o report.xlsx]           # output file (default: kembarki-report.xlsx)
+    [--html report.html]       # also write the HTML report
+    [--layout grouped|table]   # initial HTML report layout (default: grouped)
     [--csv out.csv] [--json out.json]
     [--ignore-case]            # Photo.JPG == photo.jpg
     [--min-size 1M]            # skip small files (B/K/M/G/T)
@@ -59,10 +63,10 @@ kembarki/
 ├── README.id.md             # bahasa indonesia
 ├── PLAN.md
 ├── AGENTS.md
-├── requirements.txt         # pytest only; the tool itself is stdlib
+├── requirements.txt         # openpyxl (runtime) + pytest
 ├── pyproject.toml           # pytest config
 ├── uv.lock
-└── .gitignore               # .venv, caches, *.html / *.csv / *.json reports
+└── .gitignore               # .venv, caches, *.xlsx / *.html / *.csv / *.json reports
 ```
 
 ## Done
@@ -75,8 +79,10 @@ kembarki/
 7. **Tests:** nested dupes, case-insensitivity, excludes, min size, symlinks and loops, overlapping roots, unreadable dirs, HTML escaping, read-only guarantee, layouts, file types, filters.
 8. **Sample data:** `sample_folder_to_test/`, used in both READMEs.
 9. **README** in english and bahasa, in the author's casual tone.
+10. **xlsx report** as the default output (Summary + Duplicates sheets); HTML moved behind `--html`.
 
 ## Backlog
+- **HTML scale fix:** embed the data once as JSON and render only the visible page/rows. Today a 60k-file HTML report hangs the browser because every group is rendered twice (both views) up front.
 - **Content hashing** (`--mode content|both`): size prefilter → partial hash (first/last few MB) → full SHA-256 only on candidates. Opt-in due to cost on large files.
 - Detect the same content under different names (needs hashing).
 - Exact extension filter (`.mkv`, `.mp4`, …) alongside the type categories.

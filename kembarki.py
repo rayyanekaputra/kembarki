@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """kembarki — read-only duplicate file finder.
 
-Usage: python kembarki.py /path/to/backup [more paths] [-o report.html]
+Usage: python kembarki.py /path/to/backup [more paths] [-o report.xlsx] [--html report.html]
 """
 
 from __future__ import annotations
@@ -13,6 +13,11 @@ from datetime import datetime
 from html import escape
 from string import Template
 from typing import Callable, Iterable, Iterator
+
+try:
+    import openpyxl
+except ImportError:  # pragma: no cover
+    openpyxl = None
 
 __version__ = "0.1.0"
 
@@ -183,6 +188,55 @@ def write_json(groups: list[DuplicateGroup], path: str, meta: dict) -> None:
     }
     with open(path, "w", encoding="utf-8", errors="replace") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
+
+
+# ---- report/xlsx ----
+
+
+_XLSX_COLS = [("Group", 8), ("Name", 32), ("Type", 10), ("Status", 13), ("Copies", 8),
+              ("Size", 11), ("Size (bytes)", 15), ("Modified", 17), ("Path", 90)]
+
+
+def write_xlsx(groups: list[DuplicateGroup], path: str, meta: dict) -> None:
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.utils import get_column_letter
+
+    wb = openpyxl.Workbook(write_only=True)
+    wasted = sum(g.wasted for g in groups)
+
+    summary = wb.create_sheet("Summary")
+    summary.column_dimensions["A"].width = 24
+    summary.column_dimensions["B"].width = 60
+    for row in [
+        ("Roots", ", ".join(meta["roots"])),
+        ("Generated", meta["generated"]),
+        ("Files scanned", meta["files_scanned"]),
+        ("Dirs scanned", meta["dirs_scanned"]),
+        ("Duplicate names", len(groups)),
+        ("Duplicate instances", sum(g.count for g in groups)),
+        ("Reclaimable", human_size(wasted)),
+        ("Reclaimable (bytes)", wasted),
+        ("Unreadable entries", meta["errors"]),
+        ("Ignore case", "yes" if meta.get("ignore_case") else "no"),
+        ("Note", "read-only scan, no files were changed"),
+    ]:
+        summary.append(row)
+
+    ws = wb.create_sheet("Duplicates")
+    for i, (_, width) in enumerate(_XLSX_COLS, 1):
+        ws.column_dimensions[get_column_letter(i)].width = width
+    ws.freeze_panes = "A2"
+    nrows = sum(g.count for g in groups)
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(_XLSX_COLS))}{nrows + 1}"
+    ws.append([h for h, _ in _XLSX_COLS])
+    for gi, g in enumerate(groups, 1):
+        status = "same size" if g.same_size else "size differs"
+        ftype = file_type(g.name)
+        for e in g.entries:
+            mod = WriteOnlyCell(ws, value=datetime.fromtimestamp(e.mtime).replace(microsecond=0))
+            mod.number_format = "yyyy-mm-dd hh:mm"
+            ws.append([gi, g.name, ftype, status, g.count, human_size(e.size), e.size, mod, e.path])
+    wb.save(path)
 
 
 # ---- report/html ----
@@ -491,9 +545,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="Find duplicate file names recursively and write a report. Read-only.",
     )
     p.add_argument("paths", nargs="+", help="directories to scan")
-    p.add_argument("-o", "--output", default="kembarki-report.html", help="HTML report path (default: %(default)s)")
+    p.add_argument("-o", "--output", default="kembarki-report.xlsx", help="xlsx report path (default: %(default)s)")
     p.add_argument("--layout", choices=["grouped", "table"], default="grouped",
-                   help="initial report layout; can be switched in the page (default: %(default)s)")
+                   help="initial layout of the --html report; can be switched in the page (default: %(default)s)")
+    p.add_argument("--html", metavar="FILE", help="also write an HTML report (slow to open for very large scans)")
     p.add_argument("--csv", metavar="FILE", help="also write a CSV report")
     p.add_argument("--json", metavar="FILE", help="also write a JSON report")
     p.add_argument("--ignore-case", action="store_true", help="treat Photo.JPG and photo.jpg as the same name")
@@ -508,6 +563,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if openpyxl is None:
+        print("error: openpyxl is required: pip install -r requirements.txt", file=sys.stderr)
+        return 2
 
     for path in args.paths:
         if not os.path.isdir(path):
@@ -530,7 +588,9 @@ def main(argv: list[str] | None = None) -> int:
         "errors": stats.errors,
         "ignore_case": args.ignore_case,
     }
-    write_html(groups, args.output, meta, view=args.layout)
+    write_xlsx(groups, args.output, meta)
+    if args.html:
+        write_html(groups, args.html, meta, view=args.layout)
     if args.csv:
         write_csv(groups, args.csv)
     if args.json:
@@ -542,6 +602,8 @@ def main(argv: list[str] | None = None) -> int:
     if stats.errors:
         print(f"{stats.errors:,} entries could not be read (see warnings above)")
     print(f"Report: {os.path.abspath(args.output)}")
+    if args.html:
+        print(f"HTML report: {os.path.abspath(args.html)}")
     return 0
 
 

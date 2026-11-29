@@ -5,10 +5,10 @@ Guidance for AI agents and contributors working on **kembarki**, a read-only dup
 ## Hard rules
 - **Never modify, move, rename, or delete scanned files.** The tool only reads metadata (`stat`) and writes its own report files. Do not add "fix"/"delete" features.
 - **Do not read file contents** in the default path. Hashing is backlog and must stay opt-in.
-- **Never commit generated reports** (`*.html`, `*.csv`, `*.json` are gitignored). They contain real file paths from the author's drives, which is private. Before committing, check `git status` for stray report files.
-- Default output is a **self-contained HTML** file. The only external asset allowed is the Inter font from Google Fonts, which falls back to the system font offline. No other CDNs or external CSS/JS. Always `html.escape` paths and names.
+- **Never commit generated reports** (`*.xlsx`, `*.html`, `*.csv`, `*.json` are gitignored). They contain real file paths from the author's drives, which is private. Before committing, check `git status` for stray report files.
+- Default output is an **xlsx** file (openpyxl, write-only mode so large scans stay fast). The optional `--html` report must be **self-contained**: the only external asset allowed is the Inter font from Google Fonts, which falls back to the system font offline. No other CDNs or external CSS/JS. Always `html.escape` paths and names.
 
-## Report UI rules
+## HTML report UI rules (`--html`)
 - Bootstrap 5 look, hand-written without the framework. Inter typeface. **Light mode only**: don't follow the system dark mode.
 - Status ("same size" / "size differs") is plain colored text. **No pill/badge/capsule styles**, which break in table cells.
 - The Grouped | Table toggle stays first in the toolbar and must not shift when switching views. Hide view-specific controls with `visibility:hidden`, not `display:none`.
@@ -22,10 +22,10 @@ python -m venv .venv            # or: uv venv
 source .venv/bin/activate
 pip install -r requirements.txt # or: uv pip install -r requirements.txt
 ```
-- Python 3.10+. The tool is standard library only; `requirements.txt` holds dev deps (pytest). Add dependencies only with good reason.
+- Python 3.10+. The only runtime dependency is openpyxl (for xlsx); `requirements.txt` holds it plus pytest. Add dependencies only with good reason.
 
 ## Commands
-- Run: `python kembarki.py <path> [-o report.html]`
+- Run: `python kembarki.py <path> [-o report.xlsx] [--html report.html]`
 - Try it: `python kembarki.py ./sample_folder_to_test` (expect 18 duplicate names)
 - Test: `pytest`
 

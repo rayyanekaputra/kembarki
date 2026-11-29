@@ -93,7 +93,7 @@ def test_cli_reports_and_escaping(tmp_path, capsys):
     make(src, "a/<script>x.txt")
     make(src, "b/<script>x.txt")
     out = tmp_path / "r.html"
-    rc = main([str(src), "-o", str(out), "--json", str(tmp_path / "r.json"), "--csv", str(tmp_path / "r.csv"), "-q"])
+    rc = main([str(src), "-o", str(tmp_path / "r.xlsx"), "--html", str(out), "--json", str(tmp_path / "r.json"), "--csv", str(tmp_path / "r.csv"), "-q"])
     assert rc == 0
     html = out.read_text()
     assert "&lt;script&gt;x.txt" in html and "<script>x.txt" not in html
@@ -107,7 +107,7 @@ def test_cli_does_not_modify_files(tmp_path):
     f1 = make(src, "a/x", b"data")
     make(src, "b/x", b"data")
     before = (f1.read_bytes(), f1.stat().st_mtime)
-    main([str(src), "-o", str(tmp_path / "r.html"), "-q"])
+    main([str(src), "-o", str(tmp_path / "r.xlsx"), "-q"])
     assert (f1.read_bytes(), f1.stat().st_mtime) == before
 
 
@@ -122,7 +122,7 @@ def test_html_table_layout(tmp_path):
     make(src, "a/v.mp4")
     make(src, "b/v.mp4")
     out = tmp_path / "r.html"
-    main([str(src), "-o", str(out), "--layout", "table", "-q"])
+    main([str(src), "-o", str(tmp_path / "r.xlsx"), "--html", str(out), "--layout", "table", "-q"])
     html = out.read_text()
     assert 'data-view="table"' in html
     assert html.count("rowspan=\"2\"") == 2 and "in extra copies" in html
@@ -142,7 +142,32 @@ def test_html_filters(tmp_path):
         make(src, f"{d}/v.mp4")
         make(src, f"{d}/p.jpg")
     out = tmp_path / "r.html"
-    main([str(src), "-o", str(out), "-q"])
+    main([str(src), "-o", str(tmp_path / "r.xlsx"), "--html", str(out), "-q"])
     html = out.read_text()
     assert 'data-type="Video"' in html and '<option value="Image">Image (1)</option>' in html
     assert 'id="fsize"' in html
+
+
+def test_xlsx_default_report(tmp_path, monkeypatch):
+    import openpyxl
+    src = tmp_path / "src"
+    make(src, "a/<&>x.txt", b"ab")
+    make(src, "b/<&>x.txt", b"ab")
+    make(src, "a/v.mp4", b"1")
+    make(src, "b/c/v.mp4", b"12")
+    make(src, "b/c/unique.txt")
+    monkeypatch.chdir(tmp_path)
+    assert main([str(src), "-q"]) == 0
+    out = tmp_path / "kembarki-report.xlsx"
+    assert out.exists() and not list(tmp_path.glob("*.html"))
+    wb = openpyxl.load_workbook(out)
+    assert wb.sheetnames == ["Summary", "Duplicates"]
+    summary = {r[0]: r[1] for r in wb["Summary"].iter_rows(values_only=True)}
+    assert summary["Files scanned"] == 5 and summary["Duplicate names"] == 2
+    ws = wb["Duplicates"]
+    rows = list(ws.iter_rows(values_only=True))
+    assert rows[0][:2] == ("Group", "Name") and rows[0][-1] == "Path"
+    assert len(rows) == 1 + 4
+    assert any(r[-1].endswith(os.path.join("a", "<&>x.txt")) for r in rows[1:])
+    assert {r[3] for r in rows[1:]} == {"same size", "size differs"}
+    assert ws.freeze_panes == "A2" and ws.auto_filter.ref == "A1:I5"
